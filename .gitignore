@@ -1,3 +1,5 @@
 bin/
 results/*.csv
+results/*.dat
 __pycache__/
+share_data

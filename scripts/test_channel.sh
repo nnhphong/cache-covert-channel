@@ -1,60 +1,47 @@
 #!/usr/bin/env bash
-# Runs sender + receiver pinned to two CPUs and reports which byte offsets the
-# receiver saw as HOT (fast = cached) vs COLD (slow). The sender touches one
-# byte, so a clean channel should light up only that byte's 64-byte cache line.
+# Run one transmission over the cache covert channel and score it.
 #
-# Usage: scripts/test_channel.sh [sender_cpu] [receiver_cpu]
-#   defaults: sender on CPU 0, receiver on CPU 1 (the two threads of one P-core)
+# Usage: scripts/test_channel.sh [message] [tx_cpu] [rx_cpu]
+#   message  the string to send              (default: a sample sentence)
+#   tx_cpu   core to pin the sender to        (default: 0)
+#   rx_cpu   core to pin the receiver to      (default: 2, a separate P-core)
+#
+# Run from the repo root. Pin to two different physical cores (not SMT
+# siblings) so the channel goes through the shared L3.
 set -euo pipefail
-cd "$(dirname "$0")/.."
 
-SENDER_CPU="${1:-0}"
-RECV_CPU="${2:-1}"
-MEMSIZE=255            # keep in step with MEMSIZE in src/common.h
-SENT_OFFSET=65         # keep in step with send(...) in src/sender.c
-LINE=64                # cache line size in bytes
+MSG=${1:-"the quick brown fox jumps over the lazy dog"}
+TX=${2:-0}
+RX=${3:-2}
 
-make -s
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+cd "$ROOT"
+make -s bin/sender bin/receiver
+
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+RXLOG=$TMP/rx.log
+SENT=$TMP/sent.txt
+printf '%s' "$MSG" > "$SENT"
 
 rm -f share_data
-taskset -c "$SENDER_CPU" ./bin/sender &
-SPID=$!
-# give the sender time to init + flush + write before the receiver probes
-sleep 1
 
-# Collect the byte numbers the receiver reported as accessed (hot).
-hot=$(taskset -c "$RECV_CPU" timeout 10 ./bin/receiver \
-        | sed -n 's/^Byte \([0-9]\+\) is accessed\.$/\1/p')
+# Start the receiver first, line-buffered so its output survives the kill.
+taskset -c "$RX" stdbuf -oL ./bin/receiver > "$RXLOG" 2>&1 &
+RXPID=$!
+# Make sure it is polling before the sender starts.
+sleep 0.3
 
-kill "$SPID" 2>/dev/null || true
-wait "$SPID" 2>/dev/null || true
-rm -f share_data
+START=$(date +%s.%N)
+taskset -c "$TX" ./bin/sender "$MSG"
+END=$(date +%s.%N)
 
-# Build a lookup of hot bytes, then classify every offset.
-declare -A is_hot
-for b in $hot; do is_hot[$b]=1; done
+# Let the final character and its ack settle, then stop the receiver.
+sleep 0.3
+kill "$RXPID" 2>/dev/null || true
+wait "$RXPID" 2>/dev/null || true
 
-hot_list=(); cold_list=()
-for ((i=0; i<MEMSIZE; i++)); do
-    if [[ -n "${is_hot[$i]:-}" ]]; then hot_list+=("$i"); else cold_list+=("$i"); fi
-done
+ELAPSED=$(awk "BEGIN{printf \"%.6f\", $END - $START}")
 
-# The cache line the sender's byte falls in (expected-hot region).
-line_lo=$(( (SENT_OFFSET / LINE) * LINE ))
-line_hi=$(( line_lo + LINE - 1 ))
-
-echo "sender CPU $SENDER_CPU -> receiver CPU $RECV_CPU, sent byte $SENT_OFFSET"
-echo "expected-hot line: bytes $line_lo-$line_hi"
-echo
-echo "HOT  (${#hot_list[@]}): ${hot_list[*]:-none}"
-echo
-echo "COLD (${#cold_list[@]}): ${cold_list[*]:-none}"
-echo
-# How well did it match? Count hot bytes inside vs outside the sender's line.
-in=0; out=0
-for b in "${hot_list[@]:-}"; do
-    [[ -z "$b" ]] && continue
-    if (( b >= line_lo && b <= line_hi )); then ((in++)); else ((out++)); fi
-done
-echo "hot bytes inside sender's line:  $in / $LINE"
-echo "hot bytes outside (false positives): $out"
+echo "tx_cpu=$TX  rx_cpu=$RX"
+python3 "$ROOT/scripts/analyze.py" --sent-file "$SENT" --rxlog "$RXLOG" --seconds "$ELAPSED"

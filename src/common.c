@@ -21,6 +21,11 @@ void maccess(ADDR_PTR addr) {
 volatile uint8_t *shared_mem = NULL;
 const char *FILE_PATH = "share_data";
 
+/* L3 cache hit/miss cross-processor threshold.
+   This number comes from calibrate_xcore.c 
+*/
+const CYCLES THRESHOLD = 193;
+
 /* Loads addr and measure the access time */
 CYCLES maccess_t(ADDR_PTR addr) {
     mfence();
