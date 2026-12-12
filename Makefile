@@ -7,9 +7,9 @@ BIN     = bin
 # common.h as static inline, deleting common.c needs no Makefile change.
 COMMON_SRC = $(wildcard src/common.c)
 
-all: $(BIN)/calibrate $(BIN)/sender $(BIN)/receiver
+all: $(BIN)/calibrate $(BIN)/calibrate_xcore $(BIN)/sender $(BIN)/receiver
 
-$(BIN)/%: src/%.c $(COMMON_SRC) src/common.h | $(BIN)
+$(BIN)/%: src/%.c $(COMMON_SRC) src/common.h src/stats.h | $(BIN)
 	$(CC) $(CFLAGS) -o $@ $(filter %.c,$^)
 
 $(BIN):
