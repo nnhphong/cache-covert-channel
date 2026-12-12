@@ -21,11 +21,22 @@
 #define CYCLES uint64_t
 
 /* The shared cache line both process probe. 
-   volatile tells the compiler to always load from DRAM. */
-#define MEMSIZE 0xFF
+   volatile tells the compiler to always load from DRAM. 
+   
+   Page 0, 1 are reserved for "presence" and "ack" page, respectively. This is
+   used in sender/receiver synchronization in the 4-step handshake. 
+   Page 2-257 are data pages, the n-th page represents (n - 2)-th character in 
+   the ASCII table. For example, page 67 represents 'A' (ASCII 65).
+   */
+#define PGSIZE 4096
+#define MEMSIZE PGSIZE * 258
+#define PRESENCE 0
+#define ACK 4096
+
 extern volatile uint8_t *shared_mem;
 
 extern const char *FILE_PATH;
+extern const CYCLES THRESHOLD;  
 
 /* mfence: waits for earlier loads, stores and clflushes to complete.
  * lfence: no later instruction starts until earlier ones have finished.

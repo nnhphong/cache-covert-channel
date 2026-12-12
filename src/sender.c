@@ -1,17 +1,36 @@
 #include "common.h"
 
-/* send a 1 bit: hammer the address in a loop, keeping it hot in cache */
-void send(int offset) {
-    for (int i = 0; i < MEMSIZE; i++) {
-        clflush((ADDR_PTR)(shared_mem + i));
+void send(int ascii) {
+    ascii += 2;
+    while (1) {
+        /* keep the data slot and presence line hot */
+        *(shared_mem + ascii * PGSIZE) = 0xFF;
+        *(shared_mem + PRESENCE) = 0xFF;
+
+        /* stop once the receiver acks */
+        clflush((ADDR_PTR)(shared_mem + ACK));
+        mfence();
+        usleep(10);
+        if (maccess_t((ADDR_PTR)(shared_mem + ACK)) < THRESHOLD) {
+            break;
+        }
     }
-    *(shared_mem + offset) = 0x41;
+
+    /* wait for the ack to cool before the next char (flush, else we'd keep
+     * reading our own cached copy) */
+    while (maccess_t((ADDR_PTR)(shared_mem + ACK)) < THRESHOLD) {
+        clflush((ADDR_PTR)(shared_mem + ACK));
+        mfence();
+        usleep(10);
+    }
 }
 
 int main(int argc, char **argv) {
     init();
-    /* send 'A' to the receiver through cache line */
-    send(65);
-    sleep(60);  /* sleep now since we don't have synchronization. */
+    /* Message from argv[1] if given (so the test harness can vary it),
+     * otherwise a default for quick manual runs. */
+    const char *str = (argc > 1) ? argv[1] : "Paal is handsome.";
+    for (size_t i = 0; i < strlen(str); i++)
+        send((int)(unsigned char)str[i]);
     return 0;
 }
