@@ -37,9 +37,15 @@
  row read hot, cold only after COLD_STREAK read cold. This keeps one noisy
  sample from flipping a handshake phase (a dropped or duplicated character).
  WINDOW_US is the flush-to-reload wait that lets the other side touch it. */
+#ifndef WINDOW_US
 #define WINDOW_US 10
+#endif
+#ifndef HOT_STREAK
 #define HOT_STREAK 3
+#endif
+#ifndef COLD_STREAK
 #define COLD_STREAK 3
+#endif
 
 extern volatile uint8_t *shared_mem;
 
