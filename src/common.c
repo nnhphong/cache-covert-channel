@@ -38,6 +38,32 @@ CYCLES maccess_t(ADDR_PTR addr) {
     return end - start;
 }
 
+/* One flush -> wait -> reload probe: true if the line was hot (kept cached by
+ * the other process) during the window. Use this directly when the caller must
+ * keep its own signal hot between probes (so it can re-assert it each loop);
+ * a blocking burst below would starve that signal. */
+bool cacheline_hot_once(ADDR_PTR addr) {
+    clflush(addr);
+    mfence();
+    usleep(WINDOW_US);
+    return maccess_t(addr) < THRESHOLD;
+}
+
+/* Blocking debounce, only safe when the caller signals nothing meanwhile. */
+bool is_cacheline_hot(ADDR_PTR addr) {
+    for (int i = 0; i < HOT_STREAK; i++)
+        if (!cacheline_hot_once(addr))
+            return false;
+    return true;
+}
+
+bool is_cacheline_cold(ADDR_PTR addr) {
+    for (int i = 0; i < COLD_STREAK; i++)
+        if (cacheline_hot_once(addr))
+            return false;
+    return true;
+}
+
 /* Returns Time Stamp Counter (using rdtscp function)*/
 extern inline __attribute__((always_inline)) uint64_t rdtscp(void) {
     uint32_t lo, hi;

@@ -33,6 +33,14 @@
 #define PRESENCE 0
 #define ACK 4096
 
+/* A line counts as hot only after HOT_STREAK probes in a
+ row read hot, cold only after COLD_STREAK read cold. This keeps one noisy
+ sample from flipping a handshake phase (a dropped or duplicated character).
+ WINDOW_US is the flush-to-reload wait that lets the other side touch it. */
+#define WINDOW_US 10
+#define HOT_STREAK 3
+#define COLD_STREAK 3
+
 extern volatile uint8_t *shared_mem;
 
 extern const char *FILE_PATH;
@@ -49,5 +57,9 @@ void maccess(ADDR_PTR addr);     /* Load Address */
 CYCLES maccess_t(ADDR_PTR addr); /* Load And Time the Access */
 uint64_t rdtscp(void);           /* Get Timestamp */
 void init(void);                 /* mmap the shared file into shared_mem */
+
+bool cacheline_hot_once(ADDR_PTR addr); /* single flush->wait->reload probe */
+bool is_cacheline_hot(ADDR_PTR addr);   /* hot HOT_STREAK probes in a row */
+bool is_cacheline_cold(ADDR_PTR addr);  /* cold COLD_STREAK probes in a row */
 
 #endif

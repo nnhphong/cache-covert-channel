@@ -37,20 +37,19 @@ int main(int argc, char **argv) {
     maccess_t((ADDR_PTR)(shared_mem));  /* the first-attempt is always page-fault */
     while (1) {
         /* wait for a character */
-        clflush((ADDR_PTR)(shared_mem + PRESENCE));
-        mfence();
-        usleep(10);
-        if (maccess_t((ADDR_PTR)(shared_mem + PRESENCE)) < THRESHOLD) {
+        if (is_cacheline_hot((ADDR_PTR)(shared_mem + PRESENCE))) {
             char c = recv();
             printf("Received: %c\n", c);
 
-            /* hold the ack up until the sender drops presence, then let it cool */
-            while (maccess_t((ADDR_PTR)(shared_mem + PRESENCE)) < THRESHOLD) {
+            /* Keep the ack hot every iteration while probing presence, so the
+             * sender keeps seeing the ack; release once presence has read cold
+             * COLD_STREAK times in a row. */
+            int colds = 0;
+            while (colds < COLD_STREAK) {
                 *(shared_mem + ACK) = 0xFF;
-
-                clflush((ADDR_PTR)(shared_mem + PRESENCE));
-                mfence();
-                usleep(10);
+                colds = cacheline_hot_once((ADDR_PTR)(shared_mem + PRESENCE))
+                            ? 0
+                            : colds + 1;
             }
         }
     }
