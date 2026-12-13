@@ -1,6 +1,8 @@
 #include "common.h"
 
+#ifndef DECODE_ROUNDS
 #define DECODE_ROUNDS 5 /* probe each character this many times and vote */
+#endif
 
 /* Decode the character being sent: over several rounds, flush all slots, let
  * the sender touch its one, reload all and tally hits; return the hottest. */

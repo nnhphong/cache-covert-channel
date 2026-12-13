@@ -66,6 +66,8 @@ def main() -> int:
     ap.add_argument("--sent-file", required=True)
     ap.add_argument("--rxlog", required=True)
     ap.add_argument("--seconds", type=float, required=True)
+    ap.add_argument("--csv", action="store_true",
+                    help="print one machine-readable row instead of a report")
     args = ap.parse_args()
 
     with open(args.sent_file, encoding="latin-1") as f:
@@ -79,6 +81,12 @@ def main() -> int:
     cps = len(sent) / secs if secs > 0 else 0.0
     bps = cps * 8
     cap = capacity(bps, ber)
+
+    if args.csv:
+        # sent_len,recv_len,seconds,char_per_s,bit_per_s,cer,ber,edit_dist
+        print(f"{len(sent)},{len(received)},{secs:.6f},{cps:.3f},{bps:.3f},"
+              f"{cer:.6f},{ber:.6f},{dist}")
+        return 0
 
     print(f"sent      : {sent!r} ({len(sent)} chars)")
     print(f"received  : {received!r} ({len(received)} chars)")
